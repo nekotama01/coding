@@ -588,7 +588,6 @@
   #loader .fw .fwt{position:absolute;left:0;right:0;top:50%;translate:0 -50%;text-align:center;font:700 clamp(18px,6vw,34px) 'JetBrains Mono',monospace;letter-spacing:6px;color:#ff6b6b;text-shadow:0 0 20px currentColor;background:#020a06aa;padding:10px 0}
 
   /* kartu: laser pemindai saat disorot */
-  .card-hover{overflow:hidden}
   .card-hover::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,transparent,#39ff9f,transparent);box-shadow:0 0 14px 3px #39ff9f88;opacity:0;pointer-events:none;z-index:3}
   .card-hover:hover::before{animation:laserKartu 1.4s ease-in-out infinite}
   @keyframes laserKartu{0%{top:0;opacity:0}10%{opacity:1}90%{opacity:1}100%{top:calc(100% - 2px);opacity:0}}
@@ -599,6 +598,20 @@
 
   #loader .sfxBtn{position:absolute;z-index:30;top:10px;left:50%;translate:-50% 0;padding:5px 12px;border:1px solid #39ff9f88;border-radius:99px;background:#030d08cc;color:#39ff9f;font:700 10px 'JetBrains Mono',monospace;letter-spacing:2px;cursor:pointer}
   #loader .sfxBtn[aria-pressed="true"]{background:#39ff9f;color:#02110a;box-shadow:0 0 16px #39ff9f88}
+
+  #loader .pwn{position:absolute;inset:0;z-index:11;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#1a0303;color:#ff4d4d;font-family:'JetBrains Mono',monospace;text-align:center;animation:pwnMasuk .25s steps(3) both,kedipMerah .4s steps(1) infinite .3s}
+  @keyframes pwnMasuk{from{opacity:0;translate:-30px 0}to{opacity:1;translate:0 0}}
+  @keyframes kedipMerah{50%{background:#2d0505}}
+  #loader .pwn .tk{margin:0;font:min(14px,3.6vw)/1.15 'JetBrains Mono',monospace;white-space:pre;text-shadow:0 0 12px #ff4d4d;animation:glitch 1s steps(1) infinite}
+  #loader .pwn .p1{font-size:clamp(26px,9vw,52px);font-weight:700;letter-spacing:5px;text-shadow:3px 0 #00e5ff,-3px 0 #ffe066,0 0 24px #ff4d4d}
+  #loader .pwn .p2{font-size:13px;letter-spacing:6px;color:#ff9a9a}
+  #loader .pwn .p3{font-size:12px;color:#ffb3b3;margin-top:8px}
+  #loader .pwn .p3 b{color:#fff;font-size:15px}
+  #loader .pwn.bercanda{background:#021008;color:#39ff9f;animation:none}
+  #loader .pwn.bercanda .tk{display:none}
+  #loader .pwn.bercanda .p1{text-shadow:3px 0 #c084fc,-3px 0 #00d4aa,0 0 24px #39ff9f}
+  #loader .pwn.bercanda .p2{display:none}
+  #loader .pwn.bercanda .p3{color:#8fbfa9}
   @media (prefers-reduced-motion: reduce){#loader{display:none}}
 </style>
 <noscript><style>#loader{display:none}</style></noscript>
@@ -633,39 +646,88 @@
   <div class="lewati">ketuk layar untuk lewati</div>
 </div>
 <script>
-  /* efek suara sintetis (opsional, aktif lewat tombol) */
+  /* satu soundtrack sinematik untuk pembukaan (opsional, aktif lewat tombol) */
   (function(){
-    var ctx=null,on=false;
-    function nada(f,d,tipe,v,mulai,f2){
+    var ctx=null,on=false,stage=1,master,bus,arpSend,drone,filt,iv,step=0,mati=false,skala=[0,3,5,7,10,12,15,17];
+    function siap(){
+      var comp=ctx.createDynamicsCompressor();comp.threshold.value=-20;comp.ratio.value=5;comp.attack.value=.005;comp.release.value=.2;
+      master=ctx.createGain();master.gain.setValueAtTime(0,ctx.currentTime);master.connect(comp);comp.connect(ctx.destination);
+      bus=ctx.createGain();bus.connect(master);
+      /* reverb buatan */
+      var rate=ctx.sampleRate,len=Math.floor(rate*2.6),ib=ctx.createBuffer(2,len,rate),c,i;
+      for(c=0;c<2;c++){var d=ib.getChannelData(c);for(i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.6);}
+      var conv=ctx.createConvolver();conv.buffer=ib;var wet=ctx.createGain();wet.gain.value=.32;bus.connect(conv);conv.connect(wet);wet.connect(master);
+      /* gema untuk arpeggio */
+      var dly=ctx.createDelay(1);dly.delayTime.value=.375;var fb=ctx.createGain();fb.gain.value=.38;
+      arpSend=ctx.createGain();arpSend.gain.value=.5;arpSend.connect(dly);dly.connect(fb);fb.connect(dly);dly.connect(bus);
+    }
+    function akar(){return 55*Math.pow(2,[0,0,0,3,5,7,8,10,12,14][Math.min(stage,9)]/12);}
+    function nada(f,d,tipe,v,mulai,f2,gema,atk){
       var o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+(mulai||0);
       o.type=tipe||'square';o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);
-      g.gain.setValueAtTime(v||.05,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);
-      o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+d+.02);
+      if(atk){g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(v||.05,t+atk);}else g.gain.setValueAtTime(v||.05,t);
+      g.gain.exponentialRampToValueAtTime(.0001,t+d);
+      o.connect(g);g.connect(bus);if(gema)g.connect(arpSend);o.start(t);o.stop(t+d+.05);
     }
-    function derau(d,v,f1,f2){
-      var n=ctx.sampleRate*d,b=ctx.createBuffer(1,n,ctx.sampleRate),a=b.getChannelData(0),i;
+    function derau(d,v,f1,f2,mulai,tipe){
+      var n=Math.floor(ctx.sampleRate*d),b=ctx.createBuffer(1,n,ctx.sampleRate),a=b.getChannelData(0),i;
       for(i=0;i<n;i++)a[i]=(Math.random()*2-1)*(1-i/n);
-      var s=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain(),t=ctx.currentTime;
-      s.buffer=b;f.type='bandpass';f.frequency.setValueAtTime(f1,t);f.frequency.exponentialRampToValueAtTime(f2,t+d);
-      g.gain.value=v;s.connect(f);f.connect(g);g.connect(ctx.destination);s.start();
+      var src=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain(),t=ctx.currentTime+(mulai||0);
+      src.buffer=b;f.type=tipe||'bandpass';f.frequency.setValueAtTime(f1,t);f.frequency.exponentialRampToValueAtTime(f2,t+d);
+      g.gain.value=v;src.connect(f);f.connect(g);g.connect(bus);src.start(t);
+    }
+    function pad(){var r=akar()*2;[0,3,7,10].forEach(function(st,i){nada(r*Math.pow(2,st/12),3.2,i%2?'triangle':'sine',.05,0,null,false,.9);});}
+    function transisi(){derau(.8,.2,300,6000);nada(70,.9,'sine',.4,0,28);pad();}
+    function mulaiLagu(){
+      siap();
+      var t=ctx.currentTime;master.gain.linearRampToValueAtTime(.85,t+1.4);
+      filt=ctx.createBiquadFilter();filt.type='lowpass';filt.frequency.value=220;filt.Q.value=7;
+      var dg=ctx.createGain();dg.gain.value=.15;
+      drone=[0,1].map(function(i){var o=ctx.createOscillator();o.type='sawtooth';o.frequency.value=akar()*(i?1.006:1);o.connect(filt);o.start();return o;});
+      var sub=ctx.createOscillator();sub.type='sine';sub.frequency.value=akar()/2;var sg=ctx.createGain();sg.gain.value=.5;sub.connect(sg);sg.connect(filt);sub.start();drone.push(sub);
+      var lfo=ctx.createOscillator(),lg=ctx.createGain();lfo.frequency.value=.35;lg.gain.value=120;lfo.connect(lg);lg.connect(filt.frequency);lfo.start();drone.push(lfo);
+      filt.connect(dg);dg.connect(bus);
+      pad();
+      iv=setInterval(function(){
+        if(!ctx||mati)return;
+        var now=ctx.currentTime,k=step%16;
+        drone[0].frequency.setTargetAtTime(akar(),now,.5);drone[1].frequency.setTargetAtTime(akar()*1.006,now,.5);drone[2].frequency.setTargetAtTime(akar()/2,now,.5);
+        filt.frequency.setTargetAtTime(170+stage*230,now,.6);
+        if(stage>=2){var deg=skala[(step*3+(step>>3))%skala.length];nada(akar()*4*Math.pow(2,deg/12),.14,'square',.01+stage*.0035,0,null,true);}
+        if((stage>=3&&k%4===0)||(stage===2&&k%8===0))nada(150,.22,'sine',.34,0,40);
+        if(stage>=4&&k%4===2)nada(akar()*2,.16,'sawtooth',.07,0,akar()*1.9);
+        if(stage>=5&&k%8===4)derau(.14,.16,1800,1200);
+        if(stage>=4&&(stage>=6||k%2===1))derau(.04,.05,7000,9500);
+        if(stage>=7&&k===15)derau(.22,.1,500,6000);
+        step++;
+      },125);
     }
     var efek={
-      tick:function(){nada(1400+Math.random()*400,.04,'square',.025);},
-      nyala:function(){nada(90,.6,'sawtooth',.06,0,400);},
-      fase:function(n){nada(300+n*70,.12,'square',.05);nada(450+n*90,.14,'square',.04,.1);},
-      alarm:function(){for(var i=0;i<6;i++)nada(i%2?620:880,.22,'sawtooth',.05,i*.25);},
-      boom:function(){derau(1.1,.5,1800,60);nada(70,.7,'sine',.2,0,30);},
-      terbuka:function(){nada(520,.12,'triangle',.08);nada(780,.25,'triangle',.08,.1);},
-      akses:function(){[392,494,587,784].forEach(function(f,i){nada(f,.5,'triangle',.07,i*.09);});},
-      terowong:function(){derau(2.3,.22,200,5000);nada(80,2.3,'sawtooth',.05,0,700);},
-      masuk:function(){nada(200,.8,'sawtooth',.07,0,1600);derau(.9,.3,400,6000);}
+      nyala:function(){nada(70,1,'sawtooth',.09,0,520);derau(.6,.15,100,4000);},
+      alarm:function(){for(var i=0;i<6;i++)nada(i%2?620:880,.24,'sawtooth',.06,i*.25);},
+      boom:function(){derau(1.3,.7,2000,50);nada(80,1,'sine',.5,0,26);},
+      akses:function(){[392,494,587,784,988].forEach(function(f,i){nada(f,.9,'triangle',.08,i*.08,null,true);});nada(98,1,'sine',.3);},
+      terowong:function(){derau(2.4,.3,200,6000);nada(80,2.4,'sawtooth',.06,0,1100);},
+      pwned:function(){derau(.6,.5,3500,150);nada(60,.9,'sawtooth',.14,0,28);},
+      masuk:function(){
+        derau(1.1,.4,400,7000);nada(200,.9,'sawtooth',.1,0,2000);nada(52,1.4,'sine',.5,.5,22);
+        [523,659,784,1047].forEach(function(f,i){nada(f,1.4,'triangle',.06,.6+i*.07,null,true);});
+        var t=ctx.currentTime;master.gain.cancelScheduledValues(t);master.gain.setValueAtTime(master.gain.value,t);master.gain.linearRampToValueAtTime(0,t+2.2);
+        mati=true;setTimeout(function(){clearInterval(iv);try{drone.forEach(function(o){o.stop();});}catch(e){}},2400);
+      }
     };
-    window.sfx=function(n,a){if(!on||!ctx)return;try{efek[n]&&efek[n](a);}catch(e){}};
+    window.sfx=function(n,a){
+      if(n==='fase'){var baru=a||stage;if(baru!==stage){stage=baru;if(on&&ctx&&master&&!mati&&baru>1){try{transisi();}catch(e){}}}return;}
+      if(!on||!ctx||(mati&&n!=='masuk'))return;
+      try{efek[n]&&efek[n](a);}catch(e){}
+    };
     window.sfxToggle=function(){
       try{
         if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();
         if(ctx.state==='suspended')ctx.resume();
-        on=!on;if(on)efek.terbuka();
+        on=!on;
+        if(on&&!master)mulaiLagu();
+        else if(master){var t=ctx.currentTime;master.gain.cancelScheduledValues(t);master.gain.setValueAtTime(master.gain.value,t);master.gain.linearRampToValueAtTime(on&&!mati?.85:0,t+.3);}
       }catch(e){on=false;}
       return on;
     };
@@ -814,7 +876,7 @@
       },45);
       nanti(2700,function(){d.classList.add('alarm');window.sfx&&sfx('alarm');});
       nanti(4900,function(){d.classList.remove('alarm');d.classList.add('selesai');window.sfx&&sfx('akses');});
-      nanti(6700,terowong);
+      nanti(6700,function(){diretas(terowong);});
     }
 
     function radar(){
@@ -911,6 +973,21 @@
         if(t>2.5&&!selesaiFw){selesaiFw=true;d.remove();lanjut();return;}
         requestAnimationFrame(gambar);
       })();
+    }
+
+    function diretas(lanjut){
+      if(L.dataset.done)return;
+      var d=document.createElement('div');d.className='pwn';
+      var tengkorak=['    ______    ','  .-"      "-.  ',' /   ()  ()   \\ ','|     /\\      |',' \\   `--`    /  ','  `-.______.-`  ','   |_|_|_|_|    '].join('\n');
+      d.innerHTML='<pre class="tk">'+tengkorak+'</pre><div class="p1">SYSTEM HACKED</div><div class="p2">by NEKO TAMA</div><div class="p3">semua data dienkripsi &middot; waktu tersisa <b>00:00:03</b></div>';
+      L.appendChild(d);window.sfx&&sfx('pwned');
+      var b=d.querySelector('b'),n=3,p1=d.querySelector('.p1'),p3=d.querySelector('.p3');
+      var iv=setInterval(function(){
+        if(!L.isConnected||L.dataset.done){clearInterval(iv);return;}
+        n--;b.textContent='00:00:0'+Math.max(n,0);
+        if(n<0){clearInterval(iv);d.classList.add('bercanda');p1.textContent='...BERCANDA :)';p3.innerHTML='selamat datang di <b>Extra Coding</b>';}
+      },650);
+      setTimeout(function(){d.remove();lanjut();},3300);
     }
 
     function terowong(){
@@ -2143,7 +2220,7 @@
 
   <script>
     // Initialize Lucide icons
-    lucide.createIcons();
+    window.lucide&&lucide.createIcons();
 
     // Data
     const projects = [
@@ -2158,8 +2235,8 @@
     const team = [
       { name: 'NEKO TAMA', role: 'Pembina & Web Mentor', image: 'https://i.pinimg.com/736x/36/fe/59/36fe5908477f06de11bb2294eb162dec.jpg', company: '10+ tahun di industri' },
       { name: 'GREY JACK', role: 'Mobile Development', image: 'https://i.pinimg.com/1200x/3c/55/54/3c55548836d87250c070c2d200b59752.jpg', company: 'Ex-Gojek' },
-      { name: 'BLACK JACK', role: 'AI & Machine Learning', image: 'https://i.pinimg.com/736x/a3/90/1d/a3901d5385f1d769c9f0b559f8aeb36c.jpg', company: 'Ex-Tokopedia AI' },
-      { name: 'WHITE JACK', role: 'Game Development', image: 'https://i.pinimg.com/1200x/6d/26/68/6d26683c85d7310d780d9de57e8161f4.jpg', company: 'Game Studio Lead' },
+      { name: 'BLACK JACK', role: 'AI & Machine Learning', image: 'https://i.pinimg.com/1200x/07/95/01/079501e8b818e80d7e3fea7afc28b21c.jpg', company: 'Ex-Tokopedia AI' },
+      { name: 'WHITE JACK', role: 'Game Development', image: 'https://i.pinimg.com/736x/0a/75/75/0a7575986249ab7a0c75d7ffab821e79.jpg', company: 'Game Studio Lead' },
     ];
 
     function renderProjects(filter = 'all') {
@@ -2189,7 +2266,7 @@
         </div>
       `).join('');
       
-      lucide.createIcons();
+      window.lucide&&lucide.createIcons();
       observeElements();
     }
 
@@ -2212,7 +2289,7 @@
         </div>
       `).join('');
       
-      lucide.createIcons();
+      window.lucide&&lucide.createIcons();
     }
 
     function createCodeRain() {
@@ -2605,8 +2682,9 @@
     var jalan=document.createTreeWalker(h,NodeFilter.SHOW_TEXT),node,teks=[],huruf=[];
     while((node=jalan.nextNode()))if(node.nodeValue.trim())teks.push(node);
     teks.forEach(function(t){
-      var f=document.createDocumentFragment();
-      t.nodeValue.trim().split(/\s+/).forEach(function(kata,k){
+      var f=document.createDocumentFragment(),asli=t.nodeValue;
+      if(/^\s/.test(asli))f.appendChild(document.createTextNode(' '));
+      asli.trim().split(/\s+/).forEach(function(kata,k){
         if(k)f.appendChild(document.createTextNode(' '));
         var w=document.createElement('b');w.className='kata';
         kata.split('').forEach(function(c){
@@ -2614,11 +2692,12 @@
         });
         f.appendChild(w);
       });
+      if(/\s$/.test(asli))f.appendChild(document.createTextNode(' '));
       t.parentNode.replaceChild(f,t);
     });
     var gerak=huruf.map(function(e,i){
       var a=e.animate([{opacity:0,transform:'translateY(.7em) rotate(8deg)'},{opacity:1,transform:'none'}],{duration:800,delay:300+i*45,easing:'cubic-bezier(.16,1,.3,1)',fill:'both'});
-      a.pause();return a;
+      a.onfinish=function(){a.cancel();};a.pause();return a;
     });
     function mulai(){gerak.forEach(function(a){a.play();});}
     var L=document.getElementById('loader');
@@ -2711,7 +2790,7 @@
     /* angka statistik: dekripsi saat muncul */
     var angka=new IntersectionObserver(function(l){l.forEach(function(i){
       if(!i.isIntersecting)return;angka.unobserve(i.target);
-      var el=i.target,akhir=el.getAttribute('data-target');
+      var el=i.target,akhir=el.getAttribute('data-target')+'+';
       setTimeout(function(){var n=0,t=setInterval(function(){n++;
         el.textContent=n<28?String(Math.random()*1000|0).padStart(akhir.length,'0'):akhir;
         if(n>=28){clearInterval(t);setTimeout(function(){el.textContent=akhir;},30);}
@@ -2752,10 +2831,11 @@
   (function(){
     var buf='',aktif=false,acak='01#$%&<>/{}';
     addEventListener('keydown',function(e){
-      if(aktif||document.getElementById('loader')||!e.key||e.key.length!==1)return;
+      if(aktif||document.getElementById('loader')||document.getElementById('prank')||!e.key||e.key.length!==1)return;
       var tag=(e.target.tagName||'').toLowerCase();if(tag==='input'||tag==='textarea')return;
-      buf=(buf+e.key.toLowerCase()).slice(-4);
-      if(buf!=='hack')return;
+      buf=(buf+e.key.toLowerCase()).slice(-5);
+      if(buf==='prank'){buf='';window.jalankanPrank&&jalankanPrank();return;}
+      if(buf.slice(-4)!=='hack')return;
       aktif=true;buf='';
       var o=document.createElement('div');o.id='pesanHack';
       o.innerHTML='<span class="t">HACKING...</span><small>0%</small>';document.body.appendChild(o);
@@ -3021,6 +3101,7 @@ f4 de</div></div>
 </div>
 <script>
   (function(){
+    try{var tm=localStorage.getItem('temaEC'),pt={red:190,blue:45,gold:-120};if(tm&&pt[tm])document.documentElement.style.filter='hue-rotate('+pt[tm]+'deg)';}catch(e){}
     var btn=document.getElementById('btnTerm'),P=document.getElementById('panelTerm'),isi=P.querySelector('.isi'),inp=P.querySelector('input'),riwayat=[],ri=0,sudah=false;
     function cetak(h){var d=document.createElement('div');d.innerHTML=h;isi.appendChild(d);isi.scrollTop=isi.scrollHeight;}
     function ketik(h,cb){
@@ -3030,13 +3111,26 @@ f4 de</div></div>
     }
     function ke(id){var e=document.getElementById(id);if(e)e.scrollIntoView({behavior:'smooth'});}
     var cmd={
-      help:function(){return 'Perintah tersedia:\n  <b>about</b>     tentang ekskul\n  <b>program</b>   daftar program belajar\n  <b>join</b>      menuju pendaftaran\n  <b>contact</b>   kontak pengurus\n  <b>whoami</b>    siapa kamu?\n  <b>matrix</b>    hujan kode\n  <b>clear</b>     bersihkan layar';},
+      help:function(){return 'Perintah tersedia:\n  <b>about</b>     tentang ekskul\n  <b>program</b>   daftar program belajar\n  <b>join</b>      menuju pendaftaran\n  <b>contact</b>   kontak pengurus\n  <b>whoami</b>    siapa kamu?\n  <b>matrix</b>    hujan kode\n  <b>prank</b>     prank hack: <u>prank bsod</u> / format / virus / neo / wifi / typer\n  <b>theme</b>     ganti warna: <u>theme red</u>, <u>blue</u>, <u>gold</u>, <u>green</u>\n  <b>clear</b>     bersihkan layar';},
       about:function(){ke('about');return 'Extra Coding SRMA 24 Kediri: ekskul belajar pemrograman web, mobile, dan AI.\n<u>[menggulir ke bagian Tentang...]</u>';},
       program:function(){ke('programs');return 'Program: <b>Web</b>, <b>Mobile</b>, <b>AI &amp; Data</b>, <b>Game</b>.\n<u>[menggulir ke bagian Program...]</u>';},
       join:function(){ke('join');return 'Siap bergabung? <u>[menggulir ke formulir pendaftaran...]</u>';},
       contact:function(){return 'WhatsApp : <b>+62 857-3075-0616</b>\nEmail    : <b>extracoding@SRMA24KEDIRI.sch.id</b>';},
       whoami:function(){return 'guest — calon coder berbakat. Web ini dibuat oleh <b>NEKO TAMA</b>.';},
       matrix:function(){hujan();return 'Memasuki matrix... <u>(4 detik)</u>';},
+      theme:function(a){
+        var peta={green:0,red:190,blue:45,gold:-120},w=(a||'').toLowerCase();
+        if(!(w in peta))return 'Pilihan tema: <u>green</u>, <u>red</u>, <u>blue</u>, <u>gold</u>\nContoh: <b>theme red</b>';
+        document.documentElement.style.transition='filter .8s';
+        document.documentElement.style.filter=peta[w]?'hue-rotate('+peta[w]+'deg)':'';
+        try{localStorage.setItem('temaEC',w);}catch(e){}
+        return 'Tema diganti ke <b>'+w+'</b>.';
+      },
+      prank:function(a){
+        var n=window.jalankanPrank&&jalankanPrank((a||'').toLowerCase());
+        if(n===false)return 'Prank sedang berjalan atau pembukaan belum selesai.';
+        return 'Menjalankan prank <b>'+n+'</b>... (Esc untuk menutup)\nPilihan: <u>format</u>, <u>bsod</u>, <u>virus</u>, <u>neo</u>, <u>wifi</u>, <u>typer</u>';
+      },
       sudo:function(){return '<s>Izin ditolak.</s> Nice try, hacker :)';},
       hack:function(){return 'Ketik huruf h-a-c-k langsung di keyboard (di luar terminal) untuk melihat kejutan.';}
     };
@@ -3067,7 +3161,7 @@ f4 de</div></div>
       var tulis=document.createElement('div');tulis.textContent='$ '+v;tulis.style.color='#8fbfa9';isi.appendChild(tulis);
       var k=v.toLowerCase().split(/\s+/)[0];
       if(k==='clear'){isi.innerHTML='';return;}
-      if(cmd[k])ketik(cmd[k]());
+      if(cmd[k])ketik(cmd[k](v.split(/\s+/)[1]));
       else ketik('<s>perintah tidak dikenal:</s> '+v.replace(/[<>&]/g,'')+'\nKetik <u>help</u> untuk bantuan.');
     });
   })();
@@ -3081,6 +3175,288 @@ f4 de</div></div>
     t();setInterval(t,1000);
     var b=document.getElementById('badgeOnline');
     addEventListener('scroll',function(){b.style.opacity=scrollY>120?0:1;b.style.transition='opacity .3s';},{passive:true});
+  })();
+</script>
+<!-- Senter hex di hero + glitch saat scroll cepat -->
+<style>
+  #senter{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;color:#39ff9f;font:11px/18px 'JetBrains Mono',monospace;white-space:pre;opacity:0;transition:opacity .4s;
+    -webkit-mask-image:radial-gradient(circle 150px at var(--mx,50%) var(--my,50%),#000 0,transparent 100%);mask-image:radial-gradient(circle 150px at var(--mx,50%) var(--my,50%),#000 0,transparent 100%);text-shadow:0 0 6px #39ff9f}
+  #senter.on{opacity:.9}
+  body.ngebut h1,body.ngebut h2{text-shadow:4px 0 #ff2d6f99,-4px 0 #00e5ff99}
+  body.ngebut img{filter:drop-shadow(3px 0 #ff2d6f88) drop-shadow(-3px 0 #00e5ff88)}
+  @media (pointer:coarse),(prefers-reduced-motion: reduce){#senter{display:none}}
+</style>
+<script>
+  (function(){
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    var h=document.querySelector('h1'),hero=h&&h.closest('section');
+    if(hero&&matchMedia('(pointer:fine)').matches){
+      var d=document.createElement('div');d.id='senter';d.setAttribute('aria-hidden','true');
+      d.textContent="[OK] ee69 [OK] 613a ssh root@ f397 decrypt 3030 [OK] sudo rm 1571 decrypt e7ee decrypt 07ae ping\nmov eax null ed88 passwd 6401 ping login: 2b83 [OK] d045 0xFF 2a99 0xDEAD null 0f3b\nsudo rm 3742 exploit login: 0x7f3a 0047 .exe mov eax cb7b kernel .exe 8a20 passwd\npasswd kernel 3c69 chmod 777 SELECT * [OK] 5af8 0xFF ping chmod 777 c47b SELECT *\n.exe nmap 0x7f3a exploit 335e mov eax 6d2e [OK] decrypt login: sudo rm\nnmap 07f0 decrypt decrypt f7aa nmap exploit chmod 777 null 7fbe .exe 0xFF\nexploit 2830 kernel SELECT * 0xDEAD exploit decrypt 59d2 sudo rm root# 25f5 0xDEAD\n.exe 2368 0xDEAD 7f85 mov eax login: nmap 2f33 payload [OK] 47db nmap 0x7f3a b706\nlogin: 0ae2 decrypt f6e7 sudo rm a347 chmod 777 2688 [OK] 16c4 chmod 777 aee8 payload root# d595 0x7f3a 0770\ndecrypt c223 nmap sudo rm SELECT * d51e passwd nmap ecdc 0xFF ping decrypt\n0x7f3a SELECT * f8fb 0xDEAD bc64 login: decrypt ssh root@ af5f [OK] 7ba3 passwd 804e .exe 668c\n.exe nmap 6b77 chmod 777 payload 14c5 sudo rm 8db8 ssh root@ root# .exe c3dd ping a178\ndecrypt 263c mov eax decrypt 0xDEAD 9e39 nmap chmod 777 613c 0x7f3a 8867 null 1808 SELECT * bcc4\nsudo rm 6610 root# 0x7f3a 1285 ssh root@ payload 5181 exploit 72a6 sudo rm c6a4 chmod 777 64cd 0x7f3a\nnmap afaa [OK] .exe SELECT * exploit 9ea5 0xFF a40a 0xDEAD 0803 payload 1303 [OK]\nkernel f992 0x7f3a sudo rm 11f9 ssh root@ 47ef root# ping e15d root# 2c0b null 9491 0xFF 8355\nlogin: 6a9e login: 8bc1 nmap d279 0xFF 0x7f3a 0e35 0xFF cd19 0xFF 3e6d root# ssh root@\n0xFF ceed 0xDEAD root# kernel f3fc ping .exe 0f0f 0xDEAD 0x7f3a chmod 777\nlogin: payload root# nmap ping 653c ping 0be7 exploit 51c7 0xFF 0xFF 6eae\n0xFF 45de null b1f8 ssh root@ passwd 63ad .exe 639b SELECT * null sudo rm SELECT * d7df\n0xFF 4083 .exe 0917 SELECT * payload b8ff SELECT * afde ping 60c5 sudo rm 0c71 mov eax f669 chmod 777\nSELECT * ssh root@ 30c4 nmap [OK] SELECT * [OK] b58a kernel payload mov eax 5ccf\nkernel bd8a exploit 5484 SELECT * 07e4 passwd cf1b nmap ae94 0xDEAD SELECT * 51f0 exploit passwd bd5f\nkernel cfbd .exe 241f passwd SELECT * payload 1961 null login: exploit 2756 exploit fec4\n.exe ca6e nmap decrypt null exploit 6411 exploit 0xDEAD passwd d4d4 ping 3303\n[OK] 2703 0xFF 1719 exploit 51e2 exploit 5697 root# 1df9 kernel d766 login: 9ff2 payload f76b 0xDEAD 912a\nlogin: null 502c kernel c7a8 mov eax cba8 mov eax a373 sudo rm 7289 kernel 8078 null SELECT * efcb\nchmod 777 7d88 decrypt 19cd decrypt 3c65 .exe b6a0 ping payload d57d [OK] d6cc payload 4621 login: 7a11\nroot# login: b7e6 0xDEAD nmap 614a 0xDEAD 612f null 6457 mov eax 04da 0xDEAD 0x7f3a 3476\nnull 251d sudo rm 525b 0xFF payload b54c .exe root# 2610 SELECT * 6d23 [OK] 8422 exploit bce7\nchmod 777 a699 login: 5e23 kernel 31ac [OK] 2832 0xFF nmap ed51 login: 04c2 sudo rm decrypt\nlogin: a7e8 login: 7000 payload a775 payload a517 [OK] 8ef3 [OK] 9c0a [OK] exploit 7f21 sudo rm\npayload exploit 63d1 nmap exploit 5ac5 ssh root@ [OK] 901a 0x7f3a mov eax 977d 0x7f3a d872\nsudo rm 9c67 0xFF sudo rm SELECT * 2b5d 0x7f3a 49aa SELECT * d817 null fa5f ping [OK]\npasswd aa7a chmod 777 251a decrypt d23a payload c186 sudo rm 0c77 ping 0x7f3a d7dd kernel 7dcf ssh root@ c044\nssh root@ exploit 9584 0xDEAD 1e50 root# SELECT * chmod 777 5bde mov eax 08ca nmap 129f passwd\nssh root@ nmap root# 72aa [OK] 0xDEAD 9f9b 0xFF f57f 0xDEAD ce23 passwd 2f51 root# cc81\nmov eax chmod 777 c51b ping 8c91 mov eax 79a8 0x7f3a be3d [OK] d7c6 decrypt d4e0 ssh root@ 4a1b 0xDEAD 4321\ndecrypt 0xFF nmap 00b2 .exe 4c4d chmod 777 0xDEAD 31bf root# 2a6c nmap 9b70 0x7f3a d57d\n.exe 2e90 [OK] 0xFF fd05 ssh root@ 9f70 passwd sudo rm ef38 sudo rm chmod 777 exploit 3e68\n[OK] exploit f354 null SELECT * 055c .exe 4de4 login: 98ae passwd 2c81 0xDEAD exploit a8a6\nlogin: f08c passwd c3ce sudo rm decrypt ssh root@ exploit [OK] 2e21 SELECT * ssh root@ de1c\nkernel aeed kernel 4732 .exe c59a root# kernel cd29 decrypt 7d77 decrypt 857c passwd login: 366a\n0xFF ping login: 5112 0xDEAD 98d3 0xFF decrypt 4894 nmap 64f7 nmap 6553 sudo rm\nroot# aaca passwd payload SELECT * 456d null 208e 0xFF 564a passwd 3ecc 0x7f3a payload\nnmap ssh root@ 0xFF e8a0 mov eax 46c8 login: c366 decrypt 085e ssh root@ [OK] ping";
+      hero.appendChild(d);
+      hero.addEventListener('pointermove',function(e){
+        var r=hero.getBoundingClientRect();
+        d.style.setProperty('--mx',(e.clientX-r.left)+'px');d.style.setProperty('--my',(e.clientY-r.top)+'px');d.classList.add('on');
+      });
+      hero.addEventListener('pointerleave',function(){d.classList.remove('on');});
+    }
+    var y=scrollY,t,w=0;
+    addEventListener('scroll',function(){
+      var v=Math.abs(scrollY-y);y=scrollY;
+      if(v>55){document.body.classList.add('ngebut');clearTimeout(t);t=setTimeout(function(){document.body.classList.remove('ngebut');},180);}
+    },{passive:true});
+  })();
+</script>
+<!-- Pengaman: pastikan elemen tidak tetap tersembunyi -->
+<script>
+  (function(){
+    function periksa(){
+      if(document.getElementById('loader'))return;
+      document.querySelectorAll('.reveal:not(.active)').forEach(function(e){
+        var r=e.getBoundingClientRect();
+        if(r.top<innerHeight*1.05&&r.bottom>-50)e.classList.add('active');
+      });
+    }
+    addEventListener('scroll',periksa,{passive:true});
+    setInterval(periksa,800);
+    /* jika pustaka ikon gagal dimuat, jangan biarkan sisa halaman rusak */
+    addEventListener('load',function(){
+      setTimeout(function(){
+        if(!window.lucide)console.warn('Pustaka ikon (lucide) tidak termuat; ikon tidak tampil.');
+      },2000);
+    });
+  })();
+</script>
+<!-- Tombol sekunder: tepi neon berputar + menu terdekripsi saat halaman terbuka -->
+<style>
+  @property --sudut{syntax:"<angle>";inherits:false;initial-value:0deg}
+  @media (prefers-reduced-motion: no-preference){
+    .btn-secondary{border:2px solid transparent!important;background:linear-gradient(#0a0a0f,#0a0a0f) padding-box,conic-gradient(from var(--sudut),#39ff9f,transparent 28%,#c084fc 55%,transparent 82%,#39ff9f) border-box!important;animation:putarTepi 4s linear infinite}
+    @keyframes putarTepi{to{--sudut:360deg}}
+  }
+</style>
+<script>
+  (function(){
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    var acak='01#$%&<>/{}',L=document.getElementById('loader');
+    function jalan(){
+      document.querySelectorAll('nav a').forEach(function(a,i){
+        if(a.children.length||!a.textContent.trim()||a.classList.contains('btn-primary'))return;
+        var t=a.textContent.trim(),m=Date.now()+i*120;
+        var iv=setInterval(function(){
+          var p=Math.min(1,Math.max(0,(Date.now()-m)/600));
+          a.textContent=t.split('').map(function(c,k){return k<t.length*p?c:acak.charAt(Math.random()*acak.length|0);}).join('');
+          if(p>=1){clearInterval(iv);a.textContent=t;}
+        },40);
+      });
+    }
+    if(!L)jalan();
+    else new MutationObserver(function(_,o){if(L.classList.contains('keluar')){o.disconnect();setTimeout(jalan,900);}}).observe(L,{attributes:true,attributeFilter:['class']});
+  })();
+</script>
+<!-- Transisi tab program ala glitch -->
+<style>
+  @media (prefers-reduced-motion: no-preference){
+    .tab-content.masukTab{animation:tabGlitch .75s steps(1) both}
+    .tab-content.masukTab>*{animation:tabNaik .7s cubic-bezier(.16,1,.3,1) both}
+    .tab-content.masukTab>*:nth-child(2){animation-delay:.08s}
+    .tab-content.masukTab>*:nth-child(3){animation-delay:.16s}
+    @keyframes tabGlitch{
+      0%{clip-path:inset(0 0 85% 0);translate:-12px 0;filter:drop-shadow(6px 0 #ff2d6f) drop-shadow(-6px 0 #00e5ff)}
+      15%{clip-path:inset(30% 0 40% 0);translate:10px 0}
+      30%{clip-path:inset(60% 0 10% 0);translate:-6px 0;filter:hue-rotate(90deg)}
+      45%{clip-path:inset(10% 0 55% 0);translate:8px 0;filter:drop-shadow(-5px 0 #ff2d6f) drop-shadow(5px 0 #00e5ff)}
+      65%{clip-path:inset(0);translate:-3px 0;filter:none}
+      100%{clip-path:inset(0);translate:0;filter:none}}
+    @keyframes tabNaik{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+    .tab-btn.active{animation:tabDenyut .6s ease}
+    @keyframes tabDenyut{0%{box-shadow:0 0 0 0 #00d4aaaa}100%{box-shadow:0 0 0 18px #00d4aa00}}
+  }
+</style>
+<script>
+  (function(){
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    var acak='01#$%&<>/{}';
+    document.querySelectorAll('.tab-btn').forEach(function(b){
+      var t=b.textContent.trim();
+      b.addEventListener('click',function(){
+        setTimeout(function(){
+          var c=document.getElementById('tab-'+b.dataset.tab);
+          if(c){c.classList.remove('masukTab');void c.offsetWidth;c.classList.add('masukTab');setTimeout(function(){c.classList.remove('masukTab');},900);}
+        },0);
+      });
+      b.addEventListener('pointerenter',function(e){
+        if(e.pointerType!=='mouse'||b.classList.contains('active'))return;
+        var m=Date.now();clearInterval(b._t);
+        b._t=setInterval(function(){
+          var p=Math.min(1,(Date.now()-m)/350);
+          b.textContent=t.split('').map(function(ch,i){return /\s/.test(ch)||i<t.length*p?ch:acak.charAt(Math.random()*acak.length|0);}).join('');
+          if(p>=1){clearInterval(b._t);b.textContent=t;}
+        },35);
+      });
+    });
+  })();
+</script>
+<!-- Prank hack + efek suara -->
+<style>
+  #prank{position:fixed;inset:0;z-index:10003;font-family:'JetBrains Mono',monospace;overflow:hidden;cursor:pointer;animation:prankMasuk .25s steps(3) both}
+  @keyframes prankMasuk{from{opacity:0;translate:-24px 0}to{opacity:1;translate:0 0}}
+  #prank .bawah{position:absolute;bottom:10px;left:0;right:0;text-align:center;font-size:11px;opacity:.7}
+  #prank.fmt{background:#020a05;color:#39ff9f;padding:20px 16px;font-size:12px;line-height:19px}
+  #prank.fmt .log{height:calc(100% - 120px);overflow:hidden;white-space:pre;display:flex;flex-direction:column;justify-content:flex-end}
+  #prank.fmt .pb{height:16px;border:1px solid currentColor;padding:2px;margin-top:10px}
+  #prank.fmt .pb s{display:block;height:100%;width:0;background:currentColor}
+  #prank.fmt.merah{background:#1c0303;color:#ff4d4d;animation:kedipMerah .3s steps(1) infinite}
+  #prank .besar{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:20px}
+  #prank.bsod{background:#0b6fd6;color:#fff}
+  #prank.bsod .emot{font-size:clamp(80px,26vw,170px);line-height:1}
+  #prank.bsod p{max-width:520px;font-size:clamp(14px,3.6vw,20px);line-height:1.5;font-family:'Segoe UI',system-ui,sans-serif}
+  #prank.bsod small{font-size:12px;opacity:.85;max-width:520px}
+  #prank .akhir{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#021008;color:#39ff9f;text-align:center;font-size:clamp(22px,7vw,40px);font-weight:700;text-shadow:0 0 20px #39ff9f;padding:20px}
+  #prank .akhir small{font-size:13px;color:#8fbfa9;text-shadow:none;font-weight:400}
+  #prank.selesai .akhir{display:flex;animation:prankMasuk .3s steps(3) both}
+  #prank.vir{background:#000a;backdrop-filter:blur(2px)}
+  #prank .jendela{position:absolute;width:min(270px,78vw);background:#ececec;border:2px solid #fff;border-right-color:#444;border-bottom-color:#444;box-shadow:6px 6px 0 #0006;font:12px/1.4 Tahoma,Arial,sans-serif;color:#111;animation:pop .18s ease-out both}
+  @keyframes pop{from{scale:.5;opacity:0}to{scale:1;opacity:1}}
+  #prank .jendela .jt{background:linear-gradient(90deg,#b00,#e33);color:#fff;padding:3px 6px;font-weight:700;display:flex;justify-content:space-between}
+  #prank .jendela .jb{padding:10px;display:flex;gap:8px}
+  #prank .jendela .jb i{font-style:normal;font-size:26px;color:#d00}
+  #prank .jendela button{margin:0 10px 10px auto;display:block;padding:2px 18px;border:2px solid #fff;border-right-color:#444;border-bottom-color:#444;background:#ddd;font:inherit}
+  #prank.vir.selesai .jendela{animation:pecah .5s ease-in forwards}
+  @keyframes pecah{to{translate:var(--x) var(--y);rotate:var(--r);opacity:0}}
+
+  #prank.neo{background:#000;color:#39ff9f;font-size:clamp(18px,5vw,30px)}
+  #prank .neoTeks{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:0 8%;gap:14px;text-shadow:0 0 12px #39ff9f}
+  #prank .neoTeks div:last-child::after{content:"\2588";animation:kedipPantau .8s steps(1) infinite;margin-left:4px}
+  #prank.neo.kilat{animation:kilatNeo .5s steps(1)}
+  @keyframes kilatNeo{0%{background:#fff}50%{background:#000}100%{background:#fff}}
+</style>
+<script>
+  (function(){
+    var ctx=null,aktif=false,timers=[];
+    function ac(){try{if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();if(ctx.state==='suspended')ctx.resume();}catch(e){ctx=null;}return ctx;}
+    function nada(f,d,tipe,v,mulai,f2){
+      if(!ac())return;var o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+(mulai||0);
+      o.type=tipe||'square';o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);
+      g.gain.setValueAtTime(v||.06,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+d+.02);
+    }
+    function derau(d,v,f1,f2){
+      if(!ac())return;var n=Math.floor(ctx.sampleRate*d),b=ctx.createBuffer(1,n,ctx.sampleRate),a=b.getChannelData(0),i;
+      for(i=0;i<n;i++)a[i]=(Math.random()*2-1)*(1-i/n);
+      var s=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain(),t=ctx.currentTime;
+      s.buffer=b;f.type='bandpass';f.frequency.setValueAtTime(f1,t);f.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.value=v;s.connect(f);f.connect(g);g.connect(ctx.destination);s.start();
+    }
+    function sirene(d){for(var i=0;i<d*3;i++)nada(i%2?640:900,.3,'sawtooth',.05,i*.33);}
+    function tawa(){[523,659,784,1047].forEach(function(f,i){nada(f,.5,'triangle',.08,i*.12);});}
+    function T(f,ms){timers.push(setTimeout(f,ms));}
+    function tutup(){
+      var p=document.getElementById('prank');if(p)p.remove();
+      timers.forEach(clearTimeout);timers=[];aktif=false;
+    }
+    function dasar(kelas){
+      var p=document.createElement('div');p.id='prank';p.className=kelas;
+      p.innerHTML='<div class="bawah">ketuk atau tekan Esc untuk menutup &middot; ini hanya prank</div>';
+      p.addEventListener('click',tutup);document.body.appendChild(p);return p;
+    }
+    function akhir(p,judul,sub){
+      var a=document.createElement('div');a.className='akhir';a.innerHTML=judul+'<small>'+sub+'</small>';p.appendChild(a);
+      p.classList.add('selesai');tawa();T(tutup,3200);
+    }
+    var jenis={
+      format:function(){
+        var p=dasar('fmt');p.insertAdjacentHTML('afterbegin','<div>C:\\&gt; format C: /q /y</div><div class="log"></div><div class="pb"><s></s></div>');
+        var log=p.querySelector('.log'),bar=p.querySelector('s'),i=0,f=['System32\\drivers\\etc\\hosts','Windows\\explorer.exe','Users\\Admin\\Documents\\skripsi_final.docx','Program Files\\Chrome\\chrome.dll','Users\\Admin\\Pictures\\foto_mantan.jpg','boot\\bcd','System32\\kernel32.dll','Users\\Admin\\Desktop\\PR_matematika.pdf','Windows\\Fonts\\arial.ttf','Users\\Admin\\Music\\playlist.mp3'];
+        derau(.5,.2,2000,300);
+        var iv=setInterval(function(){
+          i++;var d=document.createElement('div');d.textContent='Menghapus C:\\'+f[Math.random()*f.length|0]+' ... OK';log.appendChild(d);
+          while(log.children.length>14)log.removeChild(log.firstChild);
+          var pr=Math.min(100,i*100/70);bar.style.width=pr+'%';
+          nada(300+pr*8,.05,'square',.03);
+          if(pr>70&&!p.classList.contains('merah')){p.classList.add('merah');sirene(2);}
+          if(pr>=100){clearInterval(iv);derau(.8,.4,3000,60);T(function(){akhir(p,'...BERCANDA :)','data kamu aman &middot; web ini hanya prank');},500);}
+        },70);
+        timers.push(iv);
+      },
+      bsod:function(){
+        var p=dasar('bsod');
+        p.insertAdjacentHTML('afterbegin','<div class="besar"><div class="emot">:(</div><p>Komputermu mengalami masalah dan perlu dimulai ulang. Kami hanya mengumpulkan beberapa info kesalahan.</p><p><b class="pc">0</b>% selesai</p><small>Kode berhenti: HACKED_BY_NEKO_TAMA<br>Hubungi pengurus ekskul Extra Coding untuk bantuan</small></div>');
+        var pc=p.querySelector('.pc'),n=0;nada(60,2.5,'sawtooth',.1,0,40);
+        var iv=setInterval(function(){
+          n+=Math.random()*9;if(n>=100){n=100;clearInterval(iv);}
+          pc.textContent=Math.floor(n);nada(200+n*4,.05,'square',.025);
+          if(n>=100){T(function(){akhir(p,'CUMA PRANK :D','komputermu baik-baik saja');},400);}
+        },260);
+        timers.push(iv);
+      },
+      virus:function(){
+        var p=dasar('vir'),n=0,msg=['VIRUS TERDETEKSI!','Trojan.Neko.Tama ditemukan','File kamu dienkripsi!','Webcam diakses...','Password bocor!','Sistem tidak aman','Hubungi 0800-HACK-ME','Iklan jahat (99+)','Mining kripto aktif'];
+        var iv=setInterval(function(){
+          var w=document.createElement('div');w.className='jendela';
+          w.style.left=Math.random()*Math.max(10,innerWidth-290)+'px';w.style.top=40+Math.random()*Math.max(10,innerHeight-190)+'px';
+          w.innerHTML='<div class="jt"><span>Peringatan Keamanan</span><span>x</span></div><div class="jb"><i>&#9888;</i><span>'+msg[n%msg.length]+'</span></div><button type="button">OK</button>';
+          w.style.setProperty('--x',(Math.random()*400-200)+'px');w.style.setProperty('--y',(Math.random()*500-250)+'px');w.style.setProperty('--r',(Math.random()*90-45)+'deg');
+          p.appendChild(w);nada(900+Math.random()*500,.12,'square',.06);n++;
+          if(n===4)sirene(3);
+          if(n>=11){clearInterval(iv);T(function(){derau(.8,.4,3000,100);p.classList.add('selesai');T(function(){
+            var a=document.createElement('div');a.className='akhir';a.style.display='flex';a.style.background='#021008ee';a.innerHTML='...BERCANDA :)<small>tidak ada virus, hanya prank</small>';p.appendChild(a);tawa();T(tutup,2600);},500);},900);}
+        },330);
+        timers.push(iv);
+      }
+    };
+    jenis.neo=function(){
+      var p=dasar('neo'),box=document.createElement('div');box.className='neoTeks';p.insertBefore(box,p.firstChild);
+      var baris=[['Bangun, Neo...',1000],['Matrix telah menangkapmu...',1100],['Ikuti kelinci putih.',1000],['',300],['Tok, tok, Neo.',900]],bi=0;
+      function ketikBaris(){
+        if(bi>=baris.length){
+          T(function(){p.classList.add('kilat');derau(.7,.4,4000,200);nada(60,.8,'sawtooth',.12,0,25);},500);
+          T(function(){akhir(p,'...BERCANDA :)','tidak ada matrix, hanya prank');},1100);return;
+        }
+        var d=document.createElement('div'),tx=baris[bi][0],k=0;box.appendChild(d);
+        var iv=setInterval(function(){
+          d.textContent=tx.slice(0,++k);if(k%2)nada(1100+Math.random()*300,.03,'square',.02);
+          if(k>=tx.length){clearInterval(iv);var w=baris[bi][1];bi++;T(ketikBaris,w);}
+        },55);
+        timers.push(iv);
+      }
+      T(ketikBaris,500);nada(55,3,'sine',.1,0,45);
+    };
+    jenis.wifi=function(){
+      var p=dasar('fmt');
+      p.insertAdjacentHTML('afterbegin','<div>root@srma24:~# airodump-ng wlan0mon</div><div class="log"></div><div class="pb"><s></s></div>');
+      var log=p.querySelector('.log'),bar=p.querySelector('s'),jar=[['SRMA24-LAB','WPA2',-42],['Kantin_Pak_Bud','WPA2',-58],['Guru_Only_Jgn_Coba2','WPA2',-61],['Indihome_8841','WPA2',-67],['WIFI_GRATIS_KOK_ENGGAK','OPEN',-71],['Ruang_BK_Rahasia','WPA3',-76],['Kelas_XII_IPA_3','WPA2',-80]],i=0;
+      function tulis(t){var d=document.createElement('div');d.textContent=t;log.appendChild(d);while(log.children.length>16)log.removeChild(log.firstChild);}
+      tulis('BSSID              PWR  ENC   ESSID');
+      var iv=setInterval(function(){
+        if(i<jar.length){var j=jar[i];tulis('AA:BB:CC:0'+i+':1F:2E  '+j[2]+'  '+j[1].padEnd(5)+' '+j[0]);nada(1000+i*90,.06,'square',.04);bar.style.width=(i+1)*6+'%';}
+        else if(i===jar.length+1)tulis('');
+        else if(i===jar.length+2)tulis('[*] menyerang SRMA24-LAB (WPA2)...');
+        else if(i>jar.length+2&&i<jar.length+9){tulis('    mencoba kata sandi #'+(1000+i*977)+' ... gagal');bar.style.width=(50+(i-jar.length-2)*7)+'%';nada(400+i*30,.04,'square',.03);}
+        else if(i===jar.length+9){bar.style.width='100%';tulis('[+] KATA SANDI DITEMUKAN: jangan-dibobol-ya123');sirene(1);}
+        else if(i>=jar.length+12){clearInterval(iv);akhir(p,'...BERCANDA :)','ini hanya prank, tidak ada WiFi yang diretas');}
+        i++;
+      },380);
+      timers.push(iv);
+    };
+    jenis.typer=function(){
+      var p=dasar('fmt'),kode="#!/usr/bin/env python3\nimport socket, sys, hashlib, threading\n\nTARGET = '10.0.0.1'\nPORT = 443\n\ndef bypass_firewall(sock):\n    payload = b'\\x90' * 128 + shellcode\n    sock.send(payload)\n    return sock.recv(4096)\n\ndef crack(hash_target, wordlist):\n    for kata in open(wordlist):\n        if hashlib.md5(kata.strip().encode()).hexdigest() == hash_target:\n            return kata\n    return None\n\nfor port in range(1, 65535):\n    s = socket.socket()\n    if s.connect_ex((TARGET, port)) == 0:\n        print(f'[+] port {port} terbuka')\n        threading.Thread(target=bypass_firewall, args=(s,)).start()\n\nprint('[+] akses root diperoleh')\nsys.exit(0)\n",pos=0;
+      p.insertAdjacentHTML('afterbegin','<div style="opacity:.7">HACKER TYPER &mdash; ketuk layar atau tekan tombol apa saja untuk mengetik kode</div><div class="log" style="white-space:pre-wrap"></div>');
+      var log=p.querySelector('.log'),selesaiTyper=false;
+      function ketik(){
+        if(selesaiTyper)return;
+        pos=Math.min(kode.length,pos+3);log.textContent=kode.slice(0,pos);log.scrollTop=log.scrollHeight;nada(900+Math.random()*500,.025,'square',.03);
+        if(pos>=kode.length){selesaiTyper=true;sirene(1);
+          var a=document.createElement('div');a.className='akhir';a.style.display='flex';a.style.background='#021008ee';a.innerHTML='ACCESS GRANTED<small>kamu hacker sungguhan (di film) &middot; ketuk untuk menutup</small>';p.appendChild(a);tawa();T(tutup,3500);}
+      }
+      p.addEventListener('click',function(e){e.stopPropagation();if(!selesaiTyper)ketik();else tutup();},true);
+      var kd=function(e){if(!document.getElementById('prank')){removeEventListener('keydown',kd,true);return;}if(e.key==='Escape')return;e.stopPropagation();e.preventDefault();ketik();};
+      addEventListener('keydown',kd,true);
+    };
+    window.jalankanPrank=function(nama){
+      if(aktif||document.getElementById('loader'))return false;
+      var ks=Object.keys(jenis);if(!jenis[nama])nama=ks[Math.random()*ks.length|0];
+      aktif=true;jenis[nama]();return nama;
+    };
+    addEventListener('keydown',function(e){if(e.key==='Escape')tutup();});
   })();
 </script>
 </body>
